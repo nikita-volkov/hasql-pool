@@ -21,6 +21,7 @@ module Specs.ConnectionDiscardsSpec where
 import Data.Text qualified as Text
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
+import Hasql.Errors qualified as Errors
 import Hasql.Pool
 import Hasql.Session qualified as Session
 import Hasql.Statement qualified as Statement
@@ -80,17 +81,22 @@ spec = do
       shouldFailWithSessionError (use pool Sessions.selectOne)
       use pool Sessions.selectOne `shouldReturn` Right 1
 
-  -- 57P01. Measured, not assumed: terminating the backend surfaces as a
-  -- 'Errors.ConnectionUseError' carrying the FATAL text under @pqi-ffi@ and
-  -- as a thrown exception under @pqi-native@ - in neither case as a server
-  -- error whose SQLSTATE reaches 'ConnectionDiscards.serverError'. The
-  -- @57P@ rule is therefore dead for this code, and is kept only because
-  -- the rest of the class has not been shown to behave the same way. What
-  -- this test asserts is the outcome all those paths share.
+  -- 57P01. Terminating the backend underneath a session is announced with a
+  -- genuine FATAL error result, so hasql reports it as a
+  -- 'Errors.ConnectionUseError' carrying an 'Errors.ServerConnectionError'
+  -- with the SQLSTATE intact - never as a server error reaching
+  -- 'ConnectionDiscards.serverError'. The @57P@ rule is therefore dead for
+  -- this code, and is kept only because the rest of the class has not been
+  -- shown to behave the same way. The pool must discard the connection and
+  -- establish a replacement, which the size-1 pool makes observable.
   it "Recovers from a backend terminated underneath it" \scopeParams ->
     onSingleConnectionPool scopeParams \pool -> do
       use pool Sessions.selectOne `shouldReturn` Right 1
-      _ <- try @SomeException (use pool terminateSelf)
+      terminated <- use pool terminateSelf
+      terminated `shouldSatisfy` \case
+        Left (SessionUsageError (Errors.ConnectionUseError connectionError)) ->
+          Errors.toSqlState connectionError == Just "57P01"
+        _ -> False
       use pool Sessions.selectOne `shouldReturn` Right 1
 
 onSingleConnectionPool :: Scripts.ScopeParams -> (Pool -> IO ()) -> IO ()

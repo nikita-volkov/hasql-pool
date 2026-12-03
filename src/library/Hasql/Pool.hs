@@ -327,8 +327,8 @@ use Pool {..} sess = do
               Connection.release connection
               unmask
                 $ case err of
-                  Errors.ConnectionUseError details ->
-                    poolObserver (ConnectionObservation id (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (optionalDetails details))))
+                  Errors.ConnectionUseError connectionError ->
+                    poolObserver (ConnectionObservation id (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (Just (Errors.toDetailedText connectionError)))))
                   Errors.SessionUseError sessionErr ->
                     poolObserver (ConnectionObservation id (TerminatedConnectionStatus (InitializationErrorTerminationReason sessionErr)))
               atomically returnSlot
@@ -363,14 +363,14 @@ use Pool {..} sess = do
           throwIO exc
         Right (Left err) ->
           case err of
-            Errors.ConnectionUseError details -> do
+            Errors.ConnectionUseError connectionError -> do
               Connection.release (entryConnection entry)
               atomically returnSlot
               unmask
                 $ poolObserver
                   ( ConnectionObservation
                       (entryId entry)
-                      (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (optionalDetails details)))
+                      (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (Just (Errors.toDetailedText connectionError))))
                   )
               return $ Left $ SessionUsageError err
             Errors.SessionUseError sessionErr -> do
