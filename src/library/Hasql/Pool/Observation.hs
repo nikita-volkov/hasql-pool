@@ -2,7 +2,13 @@
 --
 -- Provides a flexible mechanism for monitoring the healthiness of the pool via logs and metrics without any opinionated choices on the actual monitoring technologies.
 -- Specific interpreters are encouraged to be created as extension libraries.
-module Hasql.Pool.Observation where
+module Hasql.Pool.Observation
+  ( Observation (..),
+    ConnectionStatus (..),
+    ConnectionReadyForUseReason (..),
+    ConnectionTerminationReason (..),
+  )
+where
 
 import Hasql.Errors qualified as Errors
 import Hasql.Pool.Prelude
@@ -55,8 +61,15 @@ data ConnectionTerminationReason
     --
     -- This includes connectivity issues with the server as well as fatal
     -- session errors that invalidate the connection's prepared statement or
-    -- type caches.
-    NetworkErrorConnectionTerminationReason (Maybe Text)
+    -- type caches. The underlying error stays structured so callers can
+    -- inspect a server-reported SQLSTATE with 'Errors.toSqlState'.
+    NetworkErrorConnectionTerminationReason Errors.ConnectionError
+  | -- | Connection acquisition failed before the connection became usable.
+    AcquireErrorConnectionTerminationReason Errors.AcquireError
+  | -- | A fatal session error required the connection to be discarded.
+    SessionErrorConnectionTerminationReason Errors.SessionError
+  | -- | An exception caused the connection to be discarded.
+    ExceptionConnectionTerminationReason Text
   | -- | User has invoked the 'Hasql.Pool.release' procedure.
     ReleaseConnectionTerminationReason
   | -- | Initialization session failure.

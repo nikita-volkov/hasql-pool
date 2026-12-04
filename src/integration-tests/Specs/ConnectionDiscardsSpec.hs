@@ -18,11 +18,13 @@
 -- guaranteed to be either the same connection or its replacement.
 module Specs.ConnectionDiscardsSpec where
 
+import Data.IORef qualified as IORef
 import Data.Text qualified as Text
 import Hasql.Decoders qualified as Decoders
 import Hasql.Encoders qualified as Encoders
 import Hasql.Errors qualified as Errors
 import Hasql.Pool
+import Hasql.Pool.Observation qualified as Observation
 import Hasql.Session qualified as Session
 import Hasql.Statement qualified as Statement
 import Helpers.Scripts qualified as Scripts
@@ -88,9 +90,14 @@ spec = do
   -- 'ConnectionDiscards.serverError'. The @57P@ rule is therefore dead for
   -- this code, and is kept only because the rest of the class has not been
   -- shown to behave the same way. The pool must discard the connection and
-  -- establish a replacement, which the size-1 pool makes observable.
-  it "Recovers from a backend terminated underneath it" \scopeParams ->
-    onSingleConnectionPool scopeParams \pool -> do
+  -- establish a replacement, which the size-1 pool makes observable. Its
+  -- termination observation must preserve the structured server error too.
+  it "Recovers from a backend terminated underneath it and observes its error" \scopeParams -> do
+    observations <- IORef.newIORef []
+    let observe observation =
+          IORef.atomicModifyIORef' observations \recorded ->
+            (observation : recorded, ())
+    Scripts.onAutotaggedPoolWithObservationHandler 1 10 1_800 1_800 observe scopeParams \_ pool -> do
       use pool Sessions.selectOne `shouldReturn` Right 1
       terminated <- use pool terminateSelf
       terminated `shouldSatisfy` \case
@@ -98,6 +105,15 @@ spec = do
           Errors.toSqlState connectionError == Just "57P01"
         _ -> False
       use pool Sessions.selectOne `shouldReturn` Right 1
+    recorded <- IORef.readIORef observations
+    recorded `shouldSatisfy` any hasStructuredTerminationError
+
+hasStructuredTerminationError :: Observation.Observation -> Bool
+hasStructuredTerminationError = \case
+  Observation.ConnectionObservation _ (Observation.TerminatedConnectionStatus (Observation.NetworkErrorConnectionTerminationReason (Errors.ServerConnectionError serverError))) ->
+    Errors.toSqlState serverError == Just "57P01"
+  _ ->
+    False
 
 onSingleConnectionPool :: Scripts.ScopeParams -> (Pool -> IO ()) -> IO ()
 onSingleConnectionPool scopeParams cont =
