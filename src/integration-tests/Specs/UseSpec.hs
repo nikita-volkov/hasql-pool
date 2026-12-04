@@ -40,9 +40,11 @@ spec = do
       use pool (Sessions.getSetting settingName) `shouldReturn` Right Nothing
 
   -- After a server restart or @pg_terminate_backend@ the first statement on
-  -- the closed connection can fail with an 'Errors.UnexpectedRowCountStatementError'
-  -- instead of a 'Errors.ConnectionSessionError'. The pool must not hand the
-  -- connection out again.
+  -- the closed connection used to fail with a catchable
+  -- 'Errors.UnexpectedRowCountStatementError' or server error instead of a
+  -- 'Errors.ConnectionUseError'; hasql now classifies the loss as
+  -- connection-fatal on every receive. Either way the pool must not hand
+  -- the connection out again.
   it "Connections closed by the server cause eviction of connection" \scopeParams ->
     Scripts.onAutotaggedPool 1 10 1_800 1_800 scopeParams \appName pool -> do
       use pool Sessions.selectOne `shouldReturn` Right 1
@@ -228,7 +230,7 @@ selectTwoRowsAsSingleRow =
 driverError :: Session.Session ()
 driverError =
   Session.onLibpqConnection \connection ->
-    pure (Left (Errors.ConnectionUseError "synthetic driver error"), connection)
+    pure (Left (Errors.ConnectionUseError (Errors.LocalConnectionError "synthetic driver error")), connection)
 
 -- | Establish two connections, return the first before the second, and give
 -- their backend PIDs.

@@ -159,8 +159,8 @@ serverError (Errors.ServerError code _ _ _ _)
   -- 'Errors.ConnectionUseError', which the pool discards without consulting
   -- this module. @57P01@ was tested directly: terminating the backend
   -- underneath a session surfaces as a 'Errors.ConnectionUseError' carrying
-  -- the FATAL text under @pqi-ffi@, and as a thrown exception under
-  -- @pqi-native@ - never as a 'Errors.ServerError' reaching this function.
+  -- an 'Errors.ServerConnectionError' with the SQLSTATE intact - never as a
+  -- 'Errors.ServerError' reaching this function.
   -- The rule is kept anyway: it costs nothing, and the remaining codes in
   -- the class have not been shown to behave the same way.
   | Text.isPrefixOf "57P" code = True

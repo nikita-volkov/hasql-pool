@@ -236,11 +236,6 @@ use Pool {..} sess = do
           Given reuseVar Nothing -> onSlot unmask reuseVar
           Given reuseVar (Just entry) -> onEntry unmask reuseVar entry
   where
-    optionalDetails details =
-      if details == ""
-        then Nothing
-        else Just details
-
     enqueue :: Word64 -> STM Waiter
     enqueue now = do
       waiter <- Waiter (now + poolAcquisitionTimeout) <$> newEmptyTMVar <*> newTVar False
@@ -312,13 +307,7 @@ use Pool {..} sess = do
       unmask $ poolObserver (ConnectionObservation id ConnectingConnectionStatus)
       unmask (Connection.acquire poolAdapter settings) >>= \case
         Left connErr -> do
-          let connErrText = case connErr of
-                Errors.ConnectionAcquireError details -> optionalDetails details
-                Errors.ConnectionPasswordRequiredAcquireError details -> optionalDetails details
-                Errors.VersionTooOldAcquireError {} -> Just (Errors.toDetailedText connErr)
-                Errors.InitializationConnectionLossAcquireError details -> optionalDetails details
-                Errors.InitializationServerErrorAcquireError serverError -> Just (Errors.toDetailedText serverError)
-          unmask $ poolObserver (ConnectionObservation id (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason connErrText)))
+          unmask $ poolObserver (ConnectionObservation id (TerminatedConnectionStatus (AcquireErrorConnectionTerminationReason connErr)))
           atomically returnSlot
           return $ Left $ ConnectionUsageError connErr
         Right connection ->
@@ -327,8 +316,8 @@ use Pool {..} sess = do
               Connection.release connection
               unmask
                 $ case err of
-                  Errors.ConnectionUseError details ->
-                    poolObserver (ConnectionObservation id (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (optionalDetails details))))
+                  Errors.ConnectionUseError connectionError ->
+                    poolObserver (ConnectionObservation id (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason connectionError)))
                   Errors.SessionUseError sessionErr ->
                     poolObserver (ConnectionObservation id (TerminatedConnectionStatus (InitializationErrorTerminationReason sessionErr)))
               atomically returnSlot
@@ -358,19 +347,19 @@ use Pool {..} sess = do
             $ poolObserver
               ( ConnectionObservation
                   (entryId entry)
-                  (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (Just (Text.pack (displayException exc)))))
+                  (TerminatedConnectionStatus (ExceptionConnectionTerminationReason (Text.pack (displayException exc))))
               )
           throwIO exc
         Right (Left err) ->
           case err of
-            Errors.ConnectionUseError details -> do
+            Errors.ConnectionUseError connectionError -> do
               Connection.release (entryConnection entry)
               atomically returnSlot
               unmask
                 $ poolObserver
                   ( ConnectionObservation
                       (entryId entry)
-                      (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (optionalDetails details)))
+                      (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason connectionError))
                   )
               return $ Left $ SessionUsageError err
             Errors.SessionUseError sessionErr -> do
@@ -383,7 +372,7 @@ use Pool {..} sess = do
                     $ poolObserver
                       ( ConnectionObservation
                           (entryId entry)
-                          (TerminatedConnectionStatus (NetworkErrorConnectionTerminationReason (Just (Errors.toMessage err))))
+                          (TerminatedConnectionStatus (SessionErrorConnectionTerminationReason sessionErr))
                       )
                   return $ Left $ SessionUsageError err
                 else do

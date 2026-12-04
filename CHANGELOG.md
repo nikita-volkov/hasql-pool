@@ -1,3 +1,16 @@
+# v1.7.0.0
+
+## Breaking
+
+- Migrate to `hasql-2.2`. `Errors.ConnectionUseError` now carries a structured `Errors.ConnectionError` instead of `Text`, and the pool's dependency bound moves to `hasql ^>=2.2` accordingly.
+- `NetworkErrorConnectionTerminationReason` now carries `Errors.ConnectionError` instead of `Maybe Text`. Other termination diagnostics are also represented by their structured Hasql error type where available; exception details remain text.
+
+## Fixes
+
+- Connection termination observations now preserve structured acquisition, connection-use and fatal session errors, so callers can inspect SQLSTATE and diagnostic fields instead of parsing text. A `pg_terminate_backend` FATAL (`57P01`) is available through `Errors.toSqlState`.
+
+- A connection lost before or during a receive is now classified as connection-fatal by hasql on every operation shape, where it previously could surface as a catchable session error. The pool's existing reactive disposal handles it: the entry is evicted and a later use establishes a replacement.
+
 # v1.6.0.0
 
 ## Breaking
